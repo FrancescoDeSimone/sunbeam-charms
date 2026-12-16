@@ -38,7 +38,7 @@ from ops.model import (
     ModelError,
 )
 from ops_sunbeam.test_utils_scenario import (
-    ConfigOverrideTestsMixin,
+    PolicyOverrideTestsMixin,
     assert_config_file_contains,
     assert_config_file_exists,
     assert_config_file_not_contains,
@@ -430,8 +430,7 @@ class TestRpcCacheRefresh:
             ctx.run(ctx.on.action("rpc-cache-refresh"), state_in)
 
 
-class TestConfigOverrides(ConfigOverrideTestsMixin):
-    """Service configuration overrides."""
+class TestPolicyOverrides(PolicyOverrideTestsMixin):
+    """Service policy overrides."""
 
-    main_conf = "/etc/cinder/cinder.conf"
-    policy_supported = True
+    policy_namespace = "cinder"

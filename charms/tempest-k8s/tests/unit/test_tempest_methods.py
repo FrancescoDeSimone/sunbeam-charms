@@ -63,7 +63,7 @@ CREDENTIAL = {
 }
 
 
-def _mock_charm(**config_overrides):
+def _mock_charm(**config_kwargs):
     """Create a Mock that behaves like TempestOperatorCharm for method tests."""
     m = Mock()
     config = {
@@ -73,7 +73,7 @@ def _mock_charm(**config_overrides):
         "roles": "compute,control,storage",
         "schedule": "0 */1 * * *",
     }
-    config.update(config_overrides)
+    config.update(config_kwargs)
     m.config = config
     return m
 
@@ -260,8 +260,8 @@ class TestCurrentConfigHash:
 class TestGetEnvironmentForTempest:
     """_get_environment_for_tempest builds the right env dict."""
 
-    def _make_charm_with_credential(self, **config_overrides):
-        m = _mock_charm(**config_overrides)
+    def _make_charm_with_credential(self, **config_kwargs):
+        m = _mock_charm(**config_kwargs)
         m.user_id_ops.get_user_credential.return_value = CREDENTIAL
         m._get_proxy_environment.return_value = {}
         m._get_os_cacert_environment.return_value = {}

@@ -26,7 +26,7 @@ from ops import (
     testing,
 )
 from ops_sunbeam.test_utils_scenario import (
-    ConfigOverrideTestsMixin,
+    PolicyOverrideTestsMixin,
     assert_config_file_contains,
     assert_config_file_exists,
     assert_container_disconnect_causes_waiting_or_blocked,
@@ -258,8 +258,7 @@ class TestRelationBrokenBlocksOrWaits:
         )
 
 
-class TestConfigOverrides(ConfigOverrideTestsMixin):
-    """Service configuration overrides."""
+class TestPolicyOverrides(PolicyOverrideTestsMixin):
+    """Service policy overrides."""
 
-    main_conf = "/etc/magnum/magnum.conf"
-    policy_supported = True
+    policy_namespace = "magnum"

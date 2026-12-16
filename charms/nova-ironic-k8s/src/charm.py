@@ -77,7 +77,6 @@ class NovaIronicOperatorCharm(sunbeam_charm.OSBaseOperatorCharmK8S):
     """Charm the service."""
 
     service_name = "nova-ironic"
-    config_override_namespace = "nova"
 
     def __init__(self, framework):
         super().__init__(framework)

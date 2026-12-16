@@ -32,7 +32,7 @@ from ops import (
     testing,
 )
 from ops_sunbeam import (
-    config_overrides,
+    policy_overrides,
 )
 
 # ---------------------------------------------------------------------------
@@ -842,21 +842,16 @@ def assert_unit_status(
 # =========================================================================
 
 
-def config_override_resources(
+def policy_override_resources(
     tmp_path: pathlib.Path,
-    config: str | None = None,
     policy: str | None = None,
 ) -> list[testing.Resource]:
-    """Juju resources carrying override file content for a scenario State.
+    """Juju resources carrying policy override content for a scenario State.
 
     ``None`` means the resource is not attached (missing); an empty string
     is an attached empty file, i.e. explicitly no override.
     """
     resources = []
-    if config is not None:
-        path = tmp_path / "override.conf"
-        path.write_text(config)
-        resources.append(testing.Resource(name="config-override", path=path))
     if policy is not None:
         path = tmp_path / "override.yaml"
         path.write_text(policy)
@@ -864,39 +859,40 @@ def config_override_resources(
     return resources
 
 
-def allow_config_override_validation(monkeypatch) -> None:
-    """Accept every config override content without running the validator.
+def allow_policy_override_validation(monkeypatch) -> None:
+    """Accept every policy override content without running the validator.
 
     The scenario framework has no container exec for the validator script, so
     the content is treated as if it had validated inside the container.
     """
     monkeypatch.setattr(
-        config_overrides.ConfigOverrideManager,
+        policy_overrides.PolicyOverrideManager,
         "validate",
-        lambda self, *args, **kwargs: config_overrides.ValidationResult(
+        lambda self, *args, **kwargs: policy_overrides.ValidationResult(
             valid=True
         ),
     )
 
 
-#: Content of a configuration override file written by the shared tests.
-CONFIG_OVERRIDE_TEXT = "[DEFAULT]\ndebug = true\n"
+#: Content of a policy override file written by the shared tests.
+POLICY_OVERRIDE_TEXT = "context_is_admin: role:admin\n"
 
 
-class ConfigOverrideTestsMixin:
-    """Contract every service charm supporting configuration overrides meets.
+class PolicyOverrideTestsMixin:
+    """Contract every service charm supporting policy overrides meets.
 
-    The charm writes the override files where the spec derived from its
-    service conventions points at.  Subclasses state the configuration file
-    the charm renders and whether the service reads the policy drop-in;
-    everything else follows from the charm code.
+    The charm writes the override file where the spec derived from its
+    service conventions points at.  Subclasses state the service namespace
+    and whether the charm supports overrides at all; everything else follows
+    from the charm code.
     """
 
-    #: Configuration file the charm renders, in the workload container.
-    main_conf: str = ""
+    #: ``oslo.policy.policies`` namespace of the service, also the name of
+    #: the directory under ``/etc`` holding the charm rendered configuration.
+    policy_namespace: str = ""
 
     #: Whether the charm declares the ``policy-override`` resource.
-    policy_supported: bool = False
+    policy_supported: bool = True
 
     @property
     def charm_root(self) -> pathlib.Path:
@@ -908,170 +904,155 @@ class ConfigOverrideTestsMixin:
         return pathlib.Path(file).parents[2]
 
     @property
-    def dropin_path(self) -> str:
-        """Path of the configuration override drop-in."""
-        return f"{self.main_conf}{config_overrides.DROPIN_SUFFIX}"
-
-    @property
     def policy_dropin_path(self) -> str:
         """Path of the policy override drop-in."""
-        conf_dir = pathlib.PurePosixPath(self.main_conf).parent
         return (
-            f"{conf_dir}/{config_overrides.POLICY_DIRNAME}/"
-            f"{config_overrides.POLICY_DROPIN_NAME}"
+            f"/etc/{self.policy_namespace}/{policy_overrides.POLICY_DIRNAME}/"
+            f"{policy_overrides.POLICY_DROPIN_NAME}"
         )
 
-    def test_config_override_resources_declared(self):
-        """The charm declares the resources and the actions the CLI calls."""
+    def test_policy_override_resources_declared(self):
+        """The charm declares the resource and the actions the CLI calls."""
         metadata = yaml.safe_load(
             (self.charm_root / "charmcraft.yaml").read_text()
         )
         resources = metadata["resources"]
-        assert resources["config-override"]["type"] == "file"
-        if self.policy_supported:
-            assert resources["policy-override"]["type"] == "file"
-        else:
-            assert "policy-override" not in resources
         actions = metadata["actions"]
-        validate = actions["validate-config-overrides"]
+        if not self.policy_supported:
+            assert "policy-override" not in resources
+            assert "validate-policy-overrides" not in actions
+            assert "get-policy-overrides" not in actions
+            assert "apply-policy-overrides" not in actions
+            return
+        assert resources["policy-override"]["type"] == "file"
+        validate = actions["validate-policy-overrides"]
         assert validate["params"]["content"]["type"] == "string"
-        assert "get-config-overrides" in actions
-        assert "apply-config-overrides" in actions
+        assert "get-policy-overrides" in actions
+        assert "apply-policy-overrides" in actions
 
-    def test_config_override_resource_applied(
+    def test_policy_override_resource_applied(
         self, ctx, complete_state, tmp_path, monkeypatch
     ):
-        """A validated resource is written next to the rendered file."""
-        allow_config_override_validation(monkeypatch)
+        """A validated resource is written to the policy drop-in."""
+        if not self.policy_supported:
+            return
+        # Clearing is done with an empty resource through the apply action:
+        # skip the wait for juju to settle the attached resource file.
+        monkeypatch.setattr(policy_overrides, "RESOURCE_SETTLE_TIMEOUT", 0.0)
+        allow_policy_override_validation(monkeypatch)
         state_in = dataclasses.replace(
             complete_state,
-            resources=config_override_resources(
-                tmp_path, config=CONFIG_OVERRIDE_TEXT
+            resources=policy_override_resources(
+                tmp_path, policy=POLICY_OVERRIDE_TEXT
             ),
         )
         state_out = ctx.run(ctx.on.config_changed(), state_in)
 
-        dropin = self._container_file(state_out, ctx, self.dropin_path)
-        assert dropin is not None, (
-            f"{self.dropin_path} is not written: the charm does not derive "
-            f"the overrides drop-in from {self.main_conf}"
+        policy = self._container_file(state_out, ctx, self.policy_dropin_path)
+        assert policy is not None, (
+            f"{self.policy_dropin_path} is not written: the charm does not "
+            f"derive the policy drop-in from {self.policy_namespace}"
         )
-        assert dropin.read_text().endswith(CONFIG_OVERRIDE_TEXT)
+        assert policy.read_text().endswith(POLICY_OVERRIDE_TEXT)
 
         cleanup_database_requires_events()
         state_out = ctx.run(
-            ctx.on.action("apply-config-overrides"),
+            ctx.on.action("apply-policy-overrides"),
             dataclasses.replace(
                 state_out,
-                resources=config_override_resources(tmp_path, config=""),
+                resources=policy_override_resources(tmp_path, policy=""),
             ),
         )
 
-        assert self._container_file(state_out, ctx, self.dropin_path) is None
+        assert (
+            self._container_file(state_out, ctx, self.policy_dropin_path)
+            is None
+        )
 
-        if self.policy_supported:
-            policy_text = "context_is_admin: role:admin\n"
-            cleanup_database_requires_events()
-            state_out = ctx.run(
-                ctx.on.config_changed(),
-                dataclasses.replace(
-                    state_out,
-                    resources=config_override_resources(
-                        tmp_path, policy=policy_text
-                    ),
-                ),
-            )
-            policy = self._container_file(
-                state_out, ctx, self.policy_dropin_path
-            )
-            assert policy is not None, (
-                f"{self.policy_dropin_path} is not written: the charm does "
-                f"not write the policy drop-in"
-            )
-            assert policy.read_text().endswith(policy_text)
-
-            cleanup_database_requires_events()
-            state_out = ctx.run(
-                ctx.on.action("apply-config-overrides"),
-                dataclasses.replace(
-                    state_out,
-                    resources=config_override_resources(tmp_path, policy=""),
-                ),
-            )
-            assert (
-                self._container_file(state_out, ctx, self.policy_dropin_path)
-                is None
-            )
-
-    def test_config_override_missing_resource_no_override(
+    def test_policy_override_missing_resource_no_override(
         self, ctx, complete_state
     ):
         """A missing resource is no override: nothing is written."""
+        if not self.policy_supported:
+            return
         state_out = ctx.run(ctx.on.config_changed(), complete_state)
 
         assert_unit_status(state_out, "active")
-        assert self._container_file(state_out, ctx, self.dropin_path) is None
+        assert (
+            self._container_file(state_out, ctx, self.policy_dropin_path)
+            is None
+        )
 
-    def test_config_override_empty_resource_no_override(
+    def test_policy_override_empty_resource_no_override(
         self, ctx, complete_state, tmp_path
     ):
         """An empty resource file is no override: nothing is written."""
+        if not self.policy_supported:
+            return
         state_in = dataclasses.replace(
             complete_state,
-            resources=config_override_resources(tmp_path, config=""),
+            resources=policy_override_resources(tmp_path, policy=""),
         )
         state_out = ctx.run(ctx.on.config_changed(), state_in)
 
         assert_unit_status(state_out, "active")
-        assert self._container_file(state_out, ctx, self.dropin_path) is None
+        assert (
+            self._container_file(state_out, ctx, self.policy_dropin_path)
+            is None
+        )
 
-    def test_config_override_apply_action(
+    def test_policy_override_apply_action(
         self, ctx, complete_state, tmp_path, monkeypatch
     ):
-        """The apply action writes the attached overrides now."""
-        allow_config_override_validation(monkeypatch)
+        """The apply action writes the attached override now."""
+        if not self.policy_supported:
+            return
+        allow_policy_override_validation(monkeypatch)
         state_in = dataclasses.replace(
             complete_state,
-            resources=config_override_resources(
-                tmp_path, config=CONFIG_OVERRIDE_TEXT
+            resources=policy_override_resources(
+                tmp_path, policy=POLICY_OVERRIDE_TEXT
             ),
         )
-        state_out = ctx.run(ctx.on.action("apply-config-overrides"), state_in)
+        state_out = ctx.run(ctx.on.action("apply-policy-overrides"), state_in)
 
-        dropin = self._container_file(state_out, ctx, self.dropin_path)
-        assert dropin is not None
-        assert dropin.read_text().endswith(CONFIG_OVERRIDE_TEXT)
+        policy = self._container_file(state_out, ctx, self.policy_dropin_path)
+        assert policy is not None
+        assert policy.read_text().endswith(POLICY_OVERRIDE_TEXT)
 
         cleanup_database_requires_events()
-        state_out = ctx.run(ctx.on.action("apply-config-overrides"), state_out)
+        state_out = ctx.run(ctx.on.action("apply-policy-overrides"), state_out)
 
-        dropin = self._container_file(state_out, ctx, self.dropin_path)
-        assert dropin is not None
-        assert dropin.read_text().endswith(CONFIG_OVERRIDE_TEXT)
+        policy = self._container_file(state_out, ctx, self.policy_dropin_path)
+        assert policy is not None
+        assert policy.read_text().endswith(POLICY_OVERRIDE_TEXT)
 
-    def test_config_override_rejected_content_not_applied(
+    def test_policy_override_rejected_content_not_applied(
         self, ctx, complete_state, tmp_path, monkeypatch
     ):
         """Content the service rejects blocks the unit and writes nothing."""
+        if not self.policy_supported:
+            return
         monkeypatch.setattr(
-            config_overrides.ConfigOverrideManager,
+            policy_overrides.PolicyOverrideManager,
             "validate",
-            lambda self, *args, **kwargs: config_overrides.ValidationResult(
+            lambda self, *args, **kwargs: policy_overrides.ValidationResult(
                 valid=False, errors=["rejected by the service"]
             ),
         )
         state_in = dataclasses.replace(
             complete_state,
-            resources=config_override_resources(
-                tmp_path, config=CONFIG_OVERRIDE_TEXT
+            resources=policy_override_resources(
+                tmp_path, policy=POLICY_OVERRIDE_TEXT
             ),
         )
         state_out = ctx.run(ctx.on.config_changed(), state_in)
 
-        assert_unit_status(
-            state_out, "blocked", "configuration overrides rejected"
+        assert_unit_status(state_out, "blocked", "policy overrides rejected")
+        assert (
+            self._container_file(state_out, ctx, self.policy_dropin_path)
+            is None
         )
-        assert self._container_file(state_out, ctx, self.dropin_path) is None
 
     @staticmethod
     def _container_file(

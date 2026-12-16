@@ -32,7 +32,7 @@ from ops import (
     testing,
 )
 from ops_sunbeam.test_utils_scenario import (
-    ConfigOverrideTestsMixin,
+    PolicyOverrideTestsMixin,
     amqp_relation_complete,
     assert_config_file_contains,
     assert_config_file_not_contains,
@@ -688,11 +688,10 @@ class TestRpcCacheRefresh:
             ctx.run(ctx.on.action("rpc-cache-refresh"), state_in)
 
 
-class TestConfigOverrides(ConfigOverrideTestsMixin):
-    """Service configuration overrides."""
+class TestPolicyOverrides(PolicyOverrideTestsMixin):
+    """Service policy overrides."""
 
-    main_conf = "/etc/nova/nova.conf"
-    policy_supported = True
+    policy_namespace = "nova"
 
 class TestVendorData:
     """Vendordata rendering in nova.conf."""

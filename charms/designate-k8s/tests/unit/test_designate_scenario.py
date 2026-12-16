@@ -28,7 +28,7 @@ from ops import (
     testing,
 )
 from ops_sunbeam.test_utils_scenario import (
-    ConfigOverrideTestsMixin,
+    PolicyOverrideTestsMixin,
     assert_config_file_contains,
     assert_config_file_exists,
     assert_config_file_not_contains,
@@ -250,8 +250,7 @@ class TestPoolsYamlMultiTarget:
         )
 
 
-class TestConfigOverrides(ConfigOverrideTestsMixin):
-    """Service configuration overrides."""
+class TestPolicyOverrides(PolicyOverrideTestsMixin):
+    """Service policy overrides."""
 
-    main_conf = "/etc/designate/designate.conf"
-    policy_supported = True
+    policy_namespace = "designate"

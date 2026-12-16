@@ -229,24 +229,24 @@ class PebbleHandler(ops.framework.Object, metaclass=sunbeam_core.PostInitMeta):
         """Configuration files written from pre-rendered content.
 
         Use this for files whose content is not produced from a Jinja2
-        template, such as the service configuration overrides supplied by
-        the user through ``ops_sunbeam.config_overrides``.  ``None``
-        content means the file is removed.
+        template, such as the policy overrides supplied by the user
+        through ``ops_sunbeam.policy_overrides``.  ``None`` content means
+        the file is removed.
 
         :param container: container the files are written to.
         """
-        spec = getattr(self.charm, "config_override_spec", None)
+        spec = getattr(self.charm, "policy_override_spec", None)
         if spec is None:
             return []
-        # Every handler rendering the main configuration file holds a copy
-        # of the service and gets the override files, so that a service
-        # running in several containers is covered by a single spec.
-        manager = self.charm.config_overrides
+        # Every handler rendering the service configuration holds a copy of
+        # the service and gets the override file, so that a service running
+        # in several containers is covered by a single spec.
+        manager = self.charm.policy_overrides
         if self.container_name not in manager.container_names():
             return []
         if not container.can_connect():
             logger.debug(
-                "%s is not ready for config overrides", self.container_name
+                "%s is not ready for policy overrides", self.container_name
             )
             return []
         return manager.extra_configs(container)
@@ -685,21 +685,6 @@ class WSGIPebbleHandler(PebbleHandler):
         """Start the service."""
         self.start_wsgi()
 
-    def wsgi_service_environment(self) -> dict[str, str]:
-        """Environment variables for the apache WSGI service.
-
-        The variables are part of the environment of the apache process and
-        are inherited by the mod_wsgi daemon processes running the service.
-        Services that discover their configuration files through an
-        environment variable (keystone's ``OS_KEYSTONE_CONFIG_FILES``) get
-        the files they must read, including the override drop-in while an
-        override is applied.
-        """
-        spec = getattr(self.charm, "config_override_spec", None)
-        if spec is None or not spec.service_env:
-            return {}
-        return self.charm.config_overrides.service_environment()
-
     def get_layer(self) -> ops.pebble.LayerDict:
         """Apache WSGI service pebble layer.
 
@@ -721,7 +706,6 @@ class WSGIPebbleHandler(PebbleHandler):
                         "APACHE_RUN_USER": "www-data",
                         "APACHE_RUN_GROUP": "www-data",
                         "APACHE_LOG_DIR": "/var/log/apache2",
-                        **self.wsgi_service_environment(),
                     },
                 },
             },

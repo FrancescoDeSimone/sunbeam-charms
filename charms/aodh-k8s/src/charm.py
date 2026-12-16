@@ -244,7 +244,7 @@ class AodhOperatorCharm(sunbeam_charm.OSBaseOperatorAPICharm):
 
     _state = StoredState()
     service_name = "aodh-api"
-    config_override_namespace = "aodh"
+    policy_override_namespace = "aodh"
     wsgi_admin_script = "/usr/bin/aodh-api-wsgi"
     wsgi_public_script = "/usr/bin/aodh-api-wsgi"
 

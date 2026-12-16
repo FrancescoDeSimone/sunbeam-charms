@@ -86,18 +86,18 @@ config:
         required, extend the "vendordata_dynamic_auth" group in nova.conf.
 
 actions:
-  validate-config-overrides:
+  validate-policy-overrides:
     description: |
-      Validate a service configuration override file without applying it.
+      Validate a service policy override file without applying it.
     params:
       content:
         type: string
         default: ""
-        description: Override file content to validate.
-  get-config-overrides:
-    description: Report the service configuration overrides in effect.
-  apply-config-overrides:
-    description: Validate the attached override resources and apply them now.
+        description: Policy override file content to validate.
+  get-policy-overrides:
+    description: Report the service policy overrides in effect.
+  apply-policy-overrides:
+    description: Validate the attached policy override resource and apply it now.
   pause:
     description: Pause container services
     additionalProperties: false
@@ -140,10 +140,6 @@ resources:
     type: oci-image
     description: OCI image for OpenStack Nova Spice proxy
     upstream-source: ghcr.io/canonical/nova-consolidated:2026.2-26.04_edge
-  config-override:
-    type: file
-    filename: override.conf
-    description: Optional oslo.config drop-in override for nova-api.
   policy-override:
     type: file
     filename: override.yaml

@@ -54,11 +54,11 @@ import ops.pebble
 import ops.storage
 import ops_sunbeam.compound_status as compound_status
 import ops_sunbeam.config_contexts as sunbeam_config_contexts
-import ops_sunbeam.config_overrides as sunbeam_config_overrides
 import ops_sunbeam.container_handlers as sunbeam_chandlers
 import ops_sunbeam.core as sunbeam_core
 import ops_sunbeam.guard as sunbeam_guard
 import ops_sunbeam.job_ctrl as sunbeam_job_ctrl
+import ops_sunbeam.policy_overrides as sunbeam_policy_overrides
 import ops_sunbeam.relation_handlers as sunbeam_rhandlers
 import ops_sunbeam.storage as sunbeam_storage
 import pydantic
@@ -166,8 +166,8 @@ class OSBaseOperatorCharm(
     def __init__(self, framework: ops.framework.Framework) -> None:
         """Run constructor."""
         super().__init__(framework)
-        self._config_override_manager: (
-            sunbeam_config_overrides.ConfigOverrideManager | None
+        self._policy_override_manager: (
+            sunbeam_policy_overrides.PolicyOverrideManager | None
         ) = None
         actions = self.meta.actions or {}
 
@@ -189,8 +189,8 @@ class OSBaseOperatorCharm(
                 self.on["resume"].action, self._on_resume_action
             )
 
-        if self.config_override_spec is not None:
-            self.config_overrides.wire_actions()
+        if self.policy_override_spec is not None:
+            self.policy_overrides.wire_actions()
 
         # Update mandatory relations from charmcraft.yaml definitions
         requires_relations: set[str] = {
@@ -219,10 +219,10 @@ class OSBaseOperatorCharm(
             "bootstrap", priority=90
         )
         self.status_pool.add(self.bootstrap_status)
-        self.config_overrides_status = compound_status.Status(
-            "config-overrides", priority=110
+        self.policy_overrides_status = compound_status.Status(
+            "policy-overrides", priority=110
         )
-        self.status_pool.add(self.config_overrides_status)
+        self.status_pool.add(self.policy_overrides_status)
         self.framework.observe(self.on.config_changed, self._on_config_changed)
         self.framework.observe(self.on.start, self._on_start)
         self.framework.observe(self.on.secret_changed, self._on_secret_changed)
@@ -241,33 +241,33 @@ class OSBaseOperatorCharm(
             )
 
     @property
-    def config_override_spec(
+    def policy_override_spec(
         self,
-    ) -> sunbeam_config_overrides.ConfigOverrideSpec | None:
-        """Spec for the service configuration file overrides.
+    ) -> sunbeam_policy_overrides.PolicyOverrideSpec | None:
+        """Spec for the service policy overrides.
 
         Charms supporting overrides return a
-        ``ops_sunbeam.config_overrides.ConfigOverrideSpec`` describing the
-        files the service reads and how the service finds them.
+        ``ops_sunbeam.policy_overrides.PolicyOverrideSpec`` describing the
+        policy drop-in file the service reads.
         """
         return None
 
     @property
-    def config_overrides(
+    def policy_overrides(
         self,
-    ) -> sunbeam_config_overrides.ConfigOverrideManager:
-        """Manager for the service configuration file overrides."""
-        if self._config_override_manager is None:
-            spec = self.config_override_spec
+    ) -> sunbeam_policy_overrides.PolicyOverrideManager:
+        """Manager for the service policy overrides."""
+        if self._policy_override_manager is None:
+            spec = self.policy_override_spec
             if spec is None:
                 raise ValueError(
                     f"{type(self).__name__} does not support service "
-                    "configuration file overrides"
+                    "policy overrides"
                 )
-            self._config_override_manager = (
-                sunbeam_config_overrides.ConfigOverrideManager(self, spec)
+            self._policy_override_manager = (
+                sunbeam_policy_overrides.PolicyOverrideManager(self, spec)
             )
-        return self._config_override_manager
+        return self._policy_override_manager
 
     def can_add_handler(
         self,
@@ -504,41 +504,41 @@ class OSBaseOperatorCharm(
         logger.info("Setting active status")
         self.status.set(ActiveStatus(""))
 
-    def _configure_config_overrides(self) -> None:
-        """Validate the attached service configuration overrides.
+    def _configure_policy_overrides(self) -> None:
+        """Validate the attached service policy overrides.
 
         Overrides are only applied once the service accepted them, so
         rejected content is reported with a blocked status and the
-        previously applied overrides stay in place.  While the workload
+        previously applied override stays in place.  While the workload
         container is unreachable the content cannot be checked and the
         previous status is kept.
         """
-        if self.config_override_spec is None:
+        if self.policy_override_spec is None:
             return
-        manager = self.config_overrides
+        manager = self.policy_overrides
         if not manager.attached():
-            self.config_overrides_status.set(ActiveStatus())
+            self.policy_overrides_status.set(ActiveStatus())
             return
         if manager.container() is None:
             logger.debug(
-                "deferring config override validation: container not ready"
+                "deferring policy override validation: container not ready"
             )
             return
         result = manager.validation()
         if not result.valid:
-            self.config_overrides_status.set(
+            self.policy_overrides_status.set(
                 BlockedStatus(
-                    "configuration overrides rejected: "
+                    "policy overrides rejected: "
                     + "; ".join(result.errors[:3])
                 )
             )
             return
         if result.warnings:
-            self.config_overrides_status.set(
+            self.policy_overrides_status.set(
                 ActiveStatus("; ".join(result.warnings[:3]))
             )
             return
-        self.config_overrides_status.set(ActiveStatus())
+        self.policy_overrides_status.set(ActiveStatus())
 
     def configure_charm(self, event: ops.framework.EventBase) -> None:
         """Catchall handler to configure charm services."""
@@ -559,7 +559,7 @@ class OSBaseOperatorCharm(
             # republish relation if the relation adapter has implemented an
             # update method.
             self.update_relations()
-            self._configure_config_overrides()
+            self._configure_policy_overrides()
             self.configure_unit(event)
             self.configure_app(event)
             self.bootstrap_status.set(ActiveStatus())
@@ -889,25 +889,11 @@ class OSBaseOperatorCharmK8S(OSBaseOperatorCharm):
 
     db_sync_timeout = 300
 
-    #: ``oslo.config.opts``/``oslo.policy.policies`` namespace of the
-    #: service, its oslo project name (``nova`` for every nova service).
-    #: When set, the charm accepts service configuration file overrides and
-    #: the spec is derived by
-    #: :func:`ops_sunbeam.config_overrides.spec_from_convention`.
-    config_override_namespace: str | None = None
-
-    #: Whether the service reads the policy drop-in, i.e. renders
-    #: ``[oslo_policy] policy_dirs`` pointing at the ``policy.d`` directory
-    #: the overrides are written to.  Policy overrides are rejected for a
-    #: charm that sets it to ``False``.
-    config_override_policy: bool = False
-
-    #: Environment variable the service reads to discover its configuration
-    #: files, for services that do not take them on the command line
-    #: (``OS_KEYSTONE_CONFIG_FILES`` for keystone).  The charm sets it to
-    #: the ordered list of files the service must read, including the
-    #: override drop-in while an override is applied.
-    config_override_service_env: str | None = None
+    #: ``oslo.policy.policies`` namespace of the service, its oslo project
+    #: name (``nova`` for every nova service).  When set, the charm accepts
+    #: policy overrides and the spec is derived by
+    #: :func:`ops_sunbeam.policy_overrides.spec_from_namespace`.
+    policy_override_namespace: str | None = None
 
     def __post_init__(self):
         """Post init hook."""
@@ -930,31 +916,27 @@ class OSBaseOperatorCharmK8S(OSBaseOperatorCharm):
         return f"/etc/{self.service_name}/{self.service_name}.conf"
 
     @property
-    def config_override_spec(
+    def policy_override_spec(
         self,
-    ) -> sunbeam_config_overrides.ConfigOverrideSpec | None:
-        """Spec for the service configuration file overrides."""
-        namespace = self.config_override_namespace
+    ) -> sunbeam_policy_overrides.PolicyOverrideSpec | None:
+        """Spec for the service policy overrides."""
+        namespace = self.policy_override_namespace
         if namespace is None:
             return None
-        return sunbeam_config_overrides.spec_from_convention(
-            self.service_conf,
+        return sunbeam_policy_overrides.spec_from_namespace(
             namespace,
             file_user=self.service_user,
             file_group=self.service_group,
-            policy=self.config_override_policy,
-            service_env=self.config_override_service_env,
         )
 
     @property
-    def config_override_dir(self) -> str | None:
-        """Directory the service reads the configuration overrides from.
+    def policy_override_dir(self) -> str | None:
+        """Directory the service reads the policy overrides from.
 
-        Services whose command line the charm controls pass it as
-        ``--config-dir``.  The directory is created in a container as soon
-        as the charm writes its configuration files there.
+        The directory is created in a container as soon as the charm writes
+        its configuration files there.
         """
-        spec = self.config_override_spec
+        spec = self.policy_override_spec
         return spec.dropin_dir if spec is not None else None
 
     @property
@@ -1215,7 +1197,6 @@ class OSBaseOperatorAPICharm(OSBaseOperatorCharmK8S):
 
     wsgi_admin_script: str
     wsgi_public_script: str
-    config_override_policy: bool = True
 
     def _on_pause_action(self, event: ops.ActionEvent) -> None:
         """Handle pause action."""

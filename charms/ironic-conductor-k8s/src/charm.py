@@ -254,7 +254,6 @@ class IronicConductorOperatorCharm(sunbeam_charm.OSBaseOperatorCharmK8S):
     """Charm the service."""
 
     service_name = "ironic-conductor"
-    config_override_namespace = "ironic"
 
     def __init__(self, framework: ops.framework.Framework) -> None:
         """Run the constructor."""

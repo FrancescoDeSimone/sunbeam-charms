@@ -996,8 +996,7 @@ class KeystoneOperatorCharm(sunbeam_charm.OSBaseOperatorAPICharm):
     TRUSTED_DASHBOARD = "trusted-dashboard"
     EXTERNAL_IDP = "external-idp"
     KEYSTONE_SAML = "keystone-saml"
-    config_override_namespace = "keystone"
-    config_override_service_env = "OS_KEYSTONE_CONFIG_FILES"
+    policy_override_namespace = "keystone"
 
     # get-admin-password retries: Juju secret reads can transiently fail if
     # the unit agent cannot ensure role binding against the k8s API.
